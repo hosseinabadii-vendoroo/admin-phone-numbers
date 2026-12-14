@@ -6,6 +6,8 @@ export const CONFIG = {
 export const CACHE_KEY = "phone-admin:client-routing:v2";
 export const CLIENT_LIST_KEY = "phone-admin:client-list:v1";
 export const EL_AGENTS_KEY = "phone-admin:el-agents:v1";
+/** Rooceptionist or Leasing: the page follows the last choice (also set by ?service=leasing). */
+export const SERVICE_KEY = "phone-admin:service";
 
 export const ELEVENLABS_API = "https://api.elevenlabs.io/v1";
 export const EL_KEY_STORAGE = "phone-admin:el-api-key";

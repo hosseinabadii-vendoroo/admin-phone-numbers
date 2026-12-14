@@ -1,3 +1,5 @@
+import { isLeasing } from "./service.js";
+
 export function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -52,8 +54,9 @@ export function renderResults(els, payload) {
 
   const action = payload.action ? escapeHtml(payload.action) : "batch";
   const provider = payload.provider ? ` · ${escapeHtml(payload.provider)}` : "";
+  const service = isLeasing() ? " · Leasing numbers" : "";
   els.stats.innerHTML = `
-        <span class="stat">${action}${provider}</span>
+        <span class="stat">${action}${provider}${service}</span>
         <span class="stat ok">${ok} ok</span>
         <span class="stat skip">${skip} skipped</span>
         <span class="stat err">${err} error</span>

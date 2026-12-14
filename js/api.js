@@ -1,3 +1,5 @@
+import { currentService } from "./service.js";
+
 export function httpErrorMessage(status, data, text, statusText) {
   const detail = data?.detail ?? data?.message ?? text ?? statusText;
   const detailText = typeof detail === "string" ? detail : JSON.stringify(detail);
@@ -51,7 +53,61 @@ export async function apiRequest(auth, method, path, body) {
     throw new Error(httpErrorMessage(result.status, result.data, result.text, ""));
   }
 
+  checkServiceEcho(auth, result.data);
+
   return result.data;
+}
+
+const LEASING_UNSUPPORTED =
+  "This server doesn't handle Leasing numbers yet: it answered for the main number, so the page stopped. Nothing was changed.";
+
+/** Base URLs whose server answered a Leasing request as Leasing. */
+const leasingServers = new Set();
+
+function serverKey(auth) {
+  return String(auth?.baseUrl || "").trim().replace(/\/+$/, "");
+}
+
+/**
+ * In the Leasing view every reply must say `service: "leasing"`. A server from before Leasing
+ * ignores `service` and answers for the client's main number, so its reply is refused here and
+ * never reaches the cache or the table.
+ */
+function checkServiceEcho(auth, data) {
+  if (currentService() !== "leasing") return;
+  if (data?.service !== "leasing") throw new Error(LEASING_UNSUPPORTED);
+
+  leasingServers.add(serverKey(auth));
+}
+
+/**
+ * Before a change in the Leasing view, makes sure the server handles Leasing (one read, once per
+ * base URL). An old server would apply the change to the main number instead.
+ */
+async function ensureServiceSupported(auth) {
+  if (currentService() !== "leasing" || leasingServers.has(serverKey(auth))) return;
+
+  await apiRequest(auth, "GET", withService("/api/admin/phone-numbers/rooceptionist-clients"));
+}
+
+/** Adds `service` to a GET path in the Leasing view; the server's default is Rooceptionist. */
+function withService(path, params = new URLSearchParams()) {
+  if (currentService() === "leasing") params.set("service", "leasing");
+  const query = params.toString();
+
+  return query ? `${path}?${query}` : path;
+}
+
+/** Adds `service` to a POST body in the Leasing view. */
+function bodyWithService(body) {
+  return currentService() === "leasing" ? { ...body, service: "leasing" } : body;
+}
+
+/** A POST that changes numbers: checks Leasing support first, then sends `service`. */
+async function postChange(auth, path, body) {
+  await ensureServiceSupported(auth);
+
+  return apiRequest(auth, "POST", path, bodyWithService(body));
 }
 
 function statusQuery(clientIds, twilio) {
@@ -62,11 +118,15 @@ function statusQuery(clientIds, twilio) {
     params.set("twilio_auth_token", twilio.twilio_auth_token);
   }
 
-  return `/api/admin/phone-numbers/phone-number-status?${params}`;
+  return withService("/api/admin/phone-numbers/phone-number-status", params);
 }
 
-export function fetchPhoneNumberStatus(auth, clientIds, twilio) {
-  return fetchJson(auth, "GET", statusQuery(clientIds, twilio));
+/** Like getPhoneNumberStatus but returns the raw result (for 429 handling); a reply for the wrong service throws. */
+export async function fetchPhoneNumberStatus(auth, clientIds, twilio) {
+  const result = await fetchJson(auth, "GET", statusQuery(clientIds, twilio));
+  if (result.ok) checkServiceEcho(auth, result.data);
+
+  return result;
 }
 
 export function getPhoneNumberStatus(auth, clientIds, twilio) {
@@ -74,7 +134,7 @@ export function getPhoneNumberStatus(auth, clientIds, twilio) {
 }
 
 export async function getRooceptionistClientIds(auth) {
-  const data = await apiRequest(auth, "GET", "/api/admin/phone-numbers/rooceptionist-clients");
+  const data = await apiRequest(auth, "GET", withService("/api/admin/phone-numbers/rooceptionist-clients"));
 
   if (!Array.isArray(data?.client_ids)) {
     throw new Error("Client list response had no client_ids array");
@@ -94,7 +154,7 @@ export function importElevenlabs(auth, clientIds, forwardVoice, twilio) {
 
   if (twilio) Object.assign(body, twilio);
 
-  return apiRequest(auth, "POST", "/api/admin/phone-numbers/import-elevenlabs", body);
+  return postChange(auth, "/api/admin/phone-numbers/import-elevenlabs", body);
 }
 
 export function switchPhoneProvider(auth, clientIds, provider, forwardVoice, twilio) {
@@ -106,11 +166,11 @@ export function switchPhoneProvider(auth, clientIds, provider, forwardVoice, twi
 
   if (twilio) Object.assign(body, twilio);
 
-  return apiRequest(auth, "POST", "/api/admin/phone-numbers/switch-phone-provider", body);
+  return postChange(auth, "/api/admin/phone-numbers/switch-phone-provider", body);
 }
 
 export function assignArm(auth, clientIds, arm, dryRun) {
-  return apiRequest(auth, "POST", "/api/admin/phone-numbers/assign-arm", {
+  return postChange(auth, "/api/admin/phone-numbers/assign-arm", {
     client_ids: clientIds,
     arm,
     dry_run: dryRun,

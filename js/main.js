@@ -34,6 +34,7 @@ import {
 } from "./routing.js";
 import { initElevenlabs } from "./elevenlabs.js";
 import { getAbHealth, resetServerHealth } from "./server-health.js";
+import { currentService, isLeasing, setService } from "./service.js";
 
 const els = {
   baseUrl: document.getElementById("baseUrl"),
@@ -79,6 +80,7 @@ const els = {
   bulkCount: document.getElementById("bulkCount"),
   routingSearchCount: document.getElementById("routingSearchCount"),
   elApiKey: document.getElementById("elApiKey"),
+  serviceInputs: [...document.querySelectorAll('input[name="service"]')],
 };
 
 els.baseUrl.value = CONFIG.baseUrl;
@@ -161,6 +163,7 @@ function setBusy(on) {
   els.btnSwitch.disabled = on;
   els.btnArmPreview.disabled = on;
   els.btnArmApply.disabled = on;
+  for (const input of els.serviceInputs) input.disabled = on;
   setRoutingControlsDisabled(els, on);
 }
 
@@ -270,6 +273,13 @@ function elevenlabsNotReadyReason(row) {
   if (!row.elevenlabs_agent_id) return "No agent assigned in ElevenLabs";
 
   return "";
+}
+
+/** What a provider switch changes on Twilio, for the confirm dialog. Leasing moves calls only. */
+function switchEffect() {
+  return isLeasing()
+    ? "Leasing numbers: this updates the live Twilio voice webhooks only. Texts stay where they are."
+    : "This updates live Twilio VoiceUrl + SmsUrl (+ fallbacks).";
 }
 
 /** Extra confirm-dialog sentence for switches to ElevenLabs. */
@@ -480,7 +490,7 @@ async function runBulkArm(ids, target) {
       const { ab } = await refreshServerStatus(els, readAuth());
 
       if (ab.state === "down") {
-        throw new Error(`Router AB server is down (${ab.detail}). Moving clients to Router AB is off until it is back.`);
+        throw new Error(`${armLabel("ab")} server is down (${ab.detail}). Moving clients to ${armLabel("ab")} is off until it is back.`);
       }
     }
 
@@ -527,7 +537,7 @@ async function runArm(clientIds, target, { dryRun, summary = false }) {
     const { ab } = await refreshServerStatus(els, readAuth());
 
     if (ab.state === "down") {
-      throw new Error(`Router AB server is down (${ab.detail}). Moving clients to Router AB is off until it is back; moving to Router is still allowed.`);
+      throw new Error(`${armLabel("ab")} server is down (${ab.detail}). Moving clients to ${armLabel("ab")} is off until it is back; moving to ${armLabel("control")} is still allowed.`);
     }
   }
 
@@ -624,7 +634,7 @@ els.btnSwitch.addEventListener("click", () => {
     const provider = selectedProvider();
     setConfirm({
       title: "Switch live provider?",
-      text: `Switch ${ids.length} client(s) to "${provider}". This updates live Twilio VoiceUrl + SmsUrl (+ fallbacks).${elevenlabsReadyNote(provider)}`,
+      text: `Switch ${ids.length} client(s) to "${provider}". ${switchEffect()}${elevenlabsReadyNote(provider)}`,
       okLabel: "Switch now",
     });
     pendingSwitch = { type: "batch" };
@@ -650,7 +660,7 @@ els.btnArmApply.addEventListener("click", () => {
     if (!ids.length) throw new Error("Enter at least one client ID");
     const target = selectedArmTarget();
     if (target === "ab" && getAbHealth().state === "down") {
-      throw new Error("Router AB server is down. Moving clients to Router AB is off; choose Router instead.");
+      throw new Error(`${armLabel("ab")} server is down. Moving clients to ${armLabel("ab")} is off; choose ${armLabel("control")} instead.`);
     }
 
     const resolved = resolveArm(ids, target);
@@ -658,7 +668,7 @@ els.btnArmApply.addEventListener("click", () => {
 
     setConfirm({
       title: "Move to arm?",
-      text: `Move ${ids.length} client(s) to ${armLabel(target)} (${resolved.arm}). This changes the agent and environment on their live ElevenLabs numbers.`,
+      text: `Move ${ids.length} client(s) to ${armLabel(target)} (${resolved.arm}). This changes the agent and environment on their live ${numbersNoun()} in ElevenLabs.`,
       okLabel: "Move now",
     });
     pendingSwitch = { type: "arm", clientIds: ids, target, summary: true };
@@ -685,7 +695,7 @@ els.routingBody.addEventListener("click", (event) => {
 
     setConfirm({
       title: "Move to arm?",
-      text: `Move client ${clientId} to ${armLabel(target)} (${resolved.arm}). This changes the agent and environment on its live ElevenLabs number.`,
+      text: `Move client ${clientId} to ${armLabel(target)} (${resolved.arm}). This changes the agent and environment on its live ${numbersNoun(1)} in ElevenLabs.`,
       okLabel: "Move now",
     });
     pendingSwitch = { type: "arm", clientIds: [clientId], target, summary: false };
@@ -752,7 +762,7 @@ els.routingBody.addEventListener("click", (event) => {
 
   setConfirm({
     title: "Switch live provider?",
-    text: `Switch client ${clientId} from "${currentLabel}" to "${provider}". This updates live Twilio VoiceUrl + SmsUrl (+ fallbacks).${elevenlabsReadyNote(provider, { single: true })}`,
+    text: `Switch client ${clientId} from "${currentLabel}" to "${provider}". ${switchEffect()}${elevenlabsReadyNote(provider, { single: true })}`,
     okLabel: "Switch now",
   });
   pendingSwitch = { type: "row", clientId, provider };
@@ -881,7 +891,7 @@ els.bulkBar.addEventListener("click", (event) => {
 
       setConfirm({
         title: "Switch live provider?",
-        text: `Switch ${ids.length} selected client(s) to "${provider}", ${BULK_SWITCH_BATCH_SIZE} per request with a short pause between. This updates live Twilio VoiceUrl + SmsUrl (+ fallbacks).${elevenlabsReadyNote(provider)}`,
+        text: `Switch ${ids.length} selected client(s) to "${provider}", ${BULK_SWITCH_BATCH_SIZE} per request with a short pause between. ${switchEffect()}${elevenlabsReadyNote(provider)}`,
         okLabel: "Switch now",
       });
       pendingSwitch = { type: "bulk", clientIds: ids, provider };
@@ -892,7 +902,7 @@ els.bulkBar.addEventListener("click", (event) => {
 
       setConfirm({
         title: "Move to arm?",
-        text: `Move ${ids.length} selected client(s) to ${armLabel(target)} (${resolved.arm}), one at a time with a short pause between. This changes the agent and environment on their live ElevenLabs numbers.`,
+        text: `Move ${ids.length} selected client(s) to ${armLabel(target)} (${resolved.arm}), one at a time with a short pause between. This changes the agent and environment on their live ${numbersNoun()} in ElevenLabs.`,
         okLabel: "Move now",
       });
       pendingSwitch = { type: "bulkArm", clientIds: ids, target };
@@ -912,6 +922,54 @@ els.routingSearch.addEventListener("keydown", (event) => {
   renderRoutingTable(els);
 });
 
+/** Texts in the page that differ between the Rooceptionist and Leasing views. */
+const SERVICE_TEXT = {
+  importDesc: {
+    rooceptionist: "POST · import AssignedPhoneNumber; keeps Twilio on Vapi by default",
+    leasing: "POST · import the Leasing number with the Leasing agent; calls keep ringing where they do now, texts stay as they are",
+  },
+  switchDesc: {
+    rooceptionist: "POST · flip VoiceUrl + SmsUrl (+ fallbacks) live",
+    leasing: "POST · flip VoiceUrl (+ fallback) live; texts stay where they are",
+  },
+  forwardHint: {
+    rooceptionist: "Append ?forward=DefaultPhoneContact to primary and fallback voice URLs (POST only).",
+    leasing: "Append ?forward= to primary and fallback voice URLs: the Leasing number's own forward, else DefaultPhoneContact (POST only).",
+  },
+};
+
+function numbersNoun(count = 2) {
+  const noun = count === 1 ? "number" : "numbers";
+
+  return isLeasing() ? `Leasing ${noun}` : `${noun}`;
+}
+
+function applyServiceText() {
+  const service = currentService();
+
+  for (const input of els.serviceInputs) input.checked = input.value === service;
+  for (const node of document.querySelectorAll("[data-arm-label]")) node.textContent = armLabel(node.getAttribute("data-arm-label"));
+  for (const [id, texts] of Object.entries(SERVICE_TEXT)) document.getElementById(id).textContent = texts[service];
+  document.body.classList.toggle("is-leasing", service === "leasing");
+  document.title = service === "leasing" ? "Phone Numbers Admin · Leasing" : "Phone Numbers Admin";
+}
+
+for (const input of els.serviceInputs) {
+  input.addEventListener("change", () => {
+    if (!input.checked) return;
+
+    // Main and Leasing lists share client IDs, so a selection must never carry over.
+    clearSelection();
+    lastCheckedId = null;
+    clearBanner();
+    setService(input.value);
+    applyServiceText();
+    renderRoutingTable(els);
+  });
+}
+
+setService(currentService()); // puts a remembered Leasing choice back in the URL
+applyServiceText();
 initElevenlabs({ showBanner });
 renderRoutingTable(els);
 refreshServerStatus(els, readAuth());

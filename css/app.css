@@ -414,6 +414,28 @@ button:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
 
 .provider-toggle input { display: none; }
 
+.hero-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 18px;
+}
+
+.service-toggle {
+  min-width: 260px;
+}
+
+.provider-toggle label:has(input:disabled) {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+/* Leasing view: the selected switch uses the accent, so it is clear which numbers are in play. */
+body.is-leasing .service-toggle label:has(input:checked) {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
 .provider-toggle label:has(input:checked) {
   background: var(--bg-elevated);
   color: var(--text);

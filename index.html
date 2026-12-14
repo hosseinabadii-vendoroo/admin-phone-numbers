@@ -12,8 +12,12 @@
 <body>
   <div class="wrap">
     <header class="hero">
-      <div>
+      <div class="hero-title">
         <h1>Phone Numbers Admin</h1>
+        <div class="provider-toggle service-toggle" role="radiogroup" aria-label="Which numbers the page works on" title="Rooceptionist: the client's main number. Leasing: its Leasing number (calls only, texts are never changed).">
+          <label><input type="radio" name="service" value="rooceptionist" checked /> Rooceptionist</label>
+          <label><input type="radio" name="service" value="leasing" /> Leasing</label>
+        </div>
       </div>
     </header>
 
@@ -94,8 +98,8 @@
           </div>
           <div class="bulk-group" role="group" aria-label="ElevenLabs agent">
             <span class="bulk-label">Agent</span>
-            <button type="button" class="btn-warn" data-bulk-arm="control">Router</button>
-            <button type="button" class="btn-warn" data-bulk-arm="ab">Router AB</button>
+            <button type="button" class="btn-warn" data-bulk-arm="control" data-arm-label="control">Router</button>
+            <button type="button" class="btn-warn" data-bulk-arm="ab" data-arm-label="ab">Router AB</button>
           </div>
           <button type="button" class="btn-ghost" id="bulkClear">Clear</button>
         </div>
@@ -110,8 +114,8 @@
                 <th>Phone</th>
                 <th data-sort="primary" class="th-sort" aria-sort="none" title="Sort by voice provider">Voice provider</th>
                 <th data-sort="arm" class="th-sort" aria-sort="none" title="Sort by ElevenLabs agent">ElevenLabs agent</th>
-                <th data-sort="primary_sms" class="th-sort" aria-sort="none" title="Sort by primary SMS">Primary SMS</th>
-                <th data-sort="fallback_sms" class="th-sort" aria-sort="none" title="Sort by fallback SMS">Fallback SMS</th>
+                <th data-sort="primary_sms" class="th-sort" aria-sort="none" title="Sort by primary SMS. Read only: Leasing switches never change texts.">Primary SMS</th>
+                <th data-sort="fallback_sms" class="th-sort" aria-sort="none" title="Sort by fallback SMS. Read only: Leasing switches never change texts.">Fallback SMS</th>
               </tr>
             </thead>
             <tbody id="routingBody"></tbody>
@@ -145,7 +149,7 @@
                 <input id="forwardVoice" type="checkbox" checked />
                 <div>
                   <strong>forward_voice</strong>
-                  <small>Append ?forward=DefaultPhoneContact to primary and fallback voice URLs (POST only).</small>
+                  <small id="forwardHint">Append ?forward=DefaultPhoneContact to primary and fallback voice URLs (POST only).</small>
                 </div>
               </label>
             </div>
@@ -189,7 +193,7 @@
               <div class="action">
                 <div>
                   <h3>Import ElevenLabs</h3>
-                  <p>POST · import AssignedPhoneNumber; keeps Twilio on Vapi by default</p>
+                  <p id="importDesc">POST · import AssignedPhoneNumber; keeps Twilio on Vapi by default</p>
                 </div>
                 <div class="meta">
                   <button class="btn-primary" id="btnImport" type="button">Import</button>
@@ -199,7 +203,7 @@
               <div class="action">
                 <div>
                   <h3>Switch phone provider</h3>
-                  <p>POST · flip VoiceUrl + SmsUrl (+ fallbacks) live</p>
+                  <p id="switchDesc">POST · flip VoiceUrl + SmsUrl (+ fallbacks) live</p>
                 </div>
                 <div class="meta">
                   <div class="provider-toggle" role="radiogroup" aria-label="Target provider">
@@ -213,12 +217,12 @@
               <div class="action">
                 <div>
                   <h3>Move to arm</h3>
-                  <p>POST · assign-arm · set the ElevenLabs agent + environment (Router or Router AB)</p>
+                  <p>POST · assign-arm · set the ElevenLabs agent + environment (<span data-arm-label="control">Router</span> or <span data-arm-label="ab">Router AB</span>)</p>
                 </div>
                 <div class="meta">
                   <div class="provider-toggle" role="radiogroup" aria-label="Target arm">
-                    <label><input type="radio" name="arm" value="control" checked /> Router</label>
-                    <label><input type="radio" name="arm" value="ab" /> Router AB</label>
+                    <label><input type="radio" name="arm" value="control" checked /> <span data-arm-label="control">Router</span></label>
+                    <label><input type="radio" name="arm" value="ab" /> <span data-arm-label="ab">Router AB</span></label>
                   </div>
                   <button class="btn-info" id="btnArmPreview" type="button">Preview</button>
                   <button class="btn-warn" id="btnArmApply" type="button">Apply</button>

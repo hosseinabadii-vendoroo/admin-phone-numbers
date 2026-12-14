@@ -3,6 +3,9 @@ import { fetchPhoneNumberStatus, getRooceptionistClientIds, httpErrorMessage } f
 import { listPhoneNumbers } from "./elevenlabs-api.js";
 import { getAbHealth, getRouterHealth, refreshAbHealth, refreshRouterHealth } from "./server-health.js";
 import { escapeHtml } from "./results.js";
+import { armLabel, isLeasing, serviceStorageKey } from "./service.js";
+
+export { armLabel };
 
 let routingRefreshActive = false;
 let sortKey = "client";
@@ -103,7 +106,7 @@ function renderSelectionUi(els) {
 
 function loadClientList() {
   try {
-    const parsed = JSON.parse(localStorage.getItem(CLIENT_LIST_KEY) || "null");
+    const parsed = JSON.parse(localStorage.getItem(serviceStorageKey(CLIENT_LIST_KEY)) || "null");
 
     return parsed && typeof parsed === "object" ? parsed : null;
   } catch {
@@ -112,7 +115,7 @@ function loadClientList() {
 }
 
 function saveClientList(list) {
-  localStorage.setItem(CLIENT_LIST_KEY, JSON.stringify(list));
+  localStorage.setItem(serviceStorageKey(CLIENT_LIST_KEY), JSON.stringify(list));
 }
 
 function hasSyncedIds(list) {
@@ -242,10 +245,6 @@ export function resolveArm(clientIds, target) {
   return { arm: target === "ab" ? `${base}${ARM_SUFFIX}` : base };
 }
 
-export function armLabel(target) {
-  return target === "ab" ? "Router AB" : "Router";
-}
-
 function abIsDown() {
   return getAbHealth().state === "down";
 }
@@ -260,7 +259,7 @@ function clientsOnAb() {
 }
 
 /**
- * A down Router AB server only matters when clients are on it, so the warning bar shows only then
+ * A down AB server only matters when clients are on it, so the warning bar shows only then
  * (or when we cannot tell). Otherwise the status is just the small chip in the header.
  */
 function abWarning() {
@@ -269,7 +268,7 @@ function abWarning() {
   if (!loadElAgents()) {
     return {
       kind: "warn",
-      html: "<strong>Router AB server is down</strong> and the page cannot tell which clients are on it. Add the ElevenLabs API key and click Refresh all.",
+      html: `<strong>${armLabel("ab")} server is down</strong> and the page cannot tell which clients are on it. Add the ElevenLabs API key and click Refresh all.`,
     };
   }
 
@@ -278,7 +277,7 @@ function abWarning() {
 
   return {
     kind: "err",
-    html: `<strong>Router AB server is down</strong> and ${onAb.length === 1 ? "this client is" : "these clients are"} on Router AB: ${escapeHtml(onAb.join(", "))}. Switch ${onAb.length === 1 ? "it" : "them"} back to Router, or ask someone with access to bring the server up.`,
+    html: `<strong>${armLabel("ab")} server is down</strong> and ${onAb.length === 1 ? "this client is" : "these clients are"} on ${armLabel("ab")}: ${escapeHtml(onAb.join(", "))}. Switch ${onAb.length === 1 ? "it" : "them"} back to ${armLabel("control")}, or ask someone with access to bring the server up.`,
   };
 }
 
@@ -311,8 +310,8 @@ function armCounts() {
 
 function renderServerPills(els) {
   const counts = armCounts();
-  renderServerPill(els.connPill, els.connLabel, "Router", getRouterHealth(), counts.router);
-  renderServerPill(els.abPill, els.abLabel, "Router AB", getAbHealth(), counts.router_ab);
+  renderServerPill(els.connPill, els.connLabel, armLabel("control"), getRouterHealth(), counts.router);
+  renderServerPill(els.abPill, els.abLabel, armLabel("ab"), getAbHealth(), counts.router_ab);
 }
 
 function renderAbStatus(els) {
@@ -330,11 +329,11 @@ function renderAbStatus(els) {
   }
 
   node.className = `routing-source ${warning.kind}`;
-  node.innerHTML = `${warning.html} Moving clients to Router AB is turned off until it is back.`;
+  node.innerHTML = `${warning.html} Moving clients to ${armLabel("ab")} is turned off until it is back.`;
   node.hidden = false;
 }
 
-/** Asks the Router and Router AB servers for their health, redrawing the pills around the calls. */
+/** Asks the main and AB servers for their health, redrawing the pills around the calls. */
 export async function refreshServerStatus(els, auth) {
   renderAbStatus(els);
   const pending = Promise.all([refreshRouterHealth(auth), refreshAbHealth(auth)]);
@@ -359,8 +358,8 @@ export async function refreshElAgents(els, apiKey) {
 function armHint(phone, entry, elAgents) {
   if (abIsDown()) {
     return armOf(entry) === "router_ab"
-      ? "Router AB server is off and this client is on it: switch it back to Router"
-      : "Router AB server is off: only Router can be chosen";
+      ? `${armLabel("ab")} server is off and this client is on it: switch it back to ${armLabel("control")}`
+      : `${armLabel("ab")} server is off: only ${armLabel("control")} can be chosen`;
   }
   if (!phone) return "No phone number";
   if (!elAgents) return "Add an ElevenLabs API key and click Refresh all to load this number";
@@ -395,7 +394,7 @@ function renderClientSource(els) {
   if (synced && !list.error) {
     notice.className = "routing-source ok";
     notice.textContent =
-      `Clients are synced with Marketplace: ${list.ids.length} active, Rooceptionist-enabled clients, loaded ${formatFetched(list.synced_at)}.`;
+      `Clients are synced with Marketplace: ${list.ids.length} active, ${isLeasing() ? "Leasing" : "Rooceptionist"}-enabled clients, loaded ${formatFetched(list.synced_at)}.`;
   } else if (synced) {
     notice.className = "routing-source warn";
     notice.textContent =
@@ -504,7 +503,7 @@ function updateSortHeaders(els) {
 
 export function loadRoutingCache() {
   try {
-    const raw = localStorage.getItem(CACHE_KEY);
+    const raw = localStorage.getItem(serviceStorageKey(CACHE_KEY));
 
     if (!raw) return {};
 
@@ -517,7 +516,7 @@ export function loadRoutingCache() {
 }
 
 function saveRoutingCache(cache) {
-  localStorage.setItem(CACHE_KEY, JSON.stringify(cache));
+  localStorage.setItem(serviceStorageKey(CACHE_KEY), JSON.stringify(cache));
 }
 
 function pickFirstString(row, keys) {
@@ -1104,7 +1103,7 @@ export async function refreshRouting(els, auth, twilio, { clearBanner, showBanne
 
     const ids = uniqueClientIds();
 
-    els.routingBusyLabel.textContent = "Loading ElevenLabs agents and checking Router AB…";
+    els.routingBusyLabel.textContent = `Loading ElevenLabs agents and checking ${armLabel("ab")}…`;
     const [el] = await Promise.all([syncElAgents(elApiKey), refreshAbHealth(auth), refreshRouterHealth(auth)]);
     const elError = el.error;
     const elNote = !elError
@@ -1113,7 +1112,7 @@ export async function refreshRouting(els, auth, twilio, { clearBanner, showBanne
         ? ` ElevenLabs agents could not be loaded (${elError}), so the ElevenLabs agent column is empty.`
         : " No ElevenLabs API key, so the ElevenLabs agent column is empty.";
 
-    const abNote = () => (abWarning() ? " Router AB server is down, see the warning above the table." : "");
+    const abNote = () => (abWarning() ? ` ${armLabel("ab")} server is down, see the warning above the table.` : "");
     els.routingBusyLabel.textContent = `Refreshing ${ids.length} clients…`;
     const result = await fetchPhoneNumberStatus(auth, ids, twilio);
 
